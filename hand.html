@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QUANTUM HANDS</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%; height: 100%;
+    background: #000;
+    overflow: hidden;
+    font-family: 'Courier New', Courier, monospace;
+    color: #0f0;
+  }
+
+  #cam {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+  }
+
+  #fx {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    mix-blend-mode: screen;
+    pointer-events: none;
+  }
+
+  #hud {
+    position: fixed;
+    top: 18px;
+    left: 22px;
+    font-size: 13px;
+    letter-spacing: 1px;
+    color: rgba(102, 204, 153, 0.5);
+    text-shadow: 0 0 4px #0a3;
+    pointer-events: none;
+    z-index: 10;
+    line-height: 1.7;
+    user-select: none;
+  }
+
+  #hud .line1 { font-size: 15px; letter-spacing: 3px; }
+  #hud .sub   { font-size: 11px; opacity: 0.7; }
+
+  #start {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(ellipse at center, #101030 0%, #000 100%);
+  }
+
+  #start h1 {
+    font-size: clamp(22px, 4vw, 42px);
+    letter-spacing: 6px;
+    color: #6c9;
+    text-shadow: 0 0 14px #0f6, 0 0 40px #0a3;
+    margin-bottom: 14px;
+    animation: flicker 4s infinite;
+  }
+
+  #start .tagline {
+    font-size: 12px;
+    letter-spacing: 4px;
+    color: rgba(102, 204, 153, 0.4);
+    margin-bottom: 52px;
+    text-shadow: 0 0 6px #0a3;
+  }
+
+  @keyframes flicker {
+    0%,100% { opacity: 1; }
+    92%      { opacity: 1; }
+    93%      { opacity: 0.4; }
+    94%      { opacity: 1; }
+    96%      { opacity: 0.6; }
+    97%      { opacity: 1; }
+  }
+
+  #activateBtn {
+    background: transparent;
+    border: 1px solid #0ff;
+    color: #0ff;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 4px;
+    padding: 16px 40px;
+    cursor: pointer;
+    position: relative;
+    box-shadow:
+      0 0 8px #0ff,
+      0 0 20px rgba(0,255,255,0.3),
+      inset 0 0 8px rgba(0,255,255,0.15),
+      inset 0 0 20px rgba(0,255,255,0.05);
+    transition: box-shadow 0.2s ease, color 0.2s ease;
+    outline: none;
+  }
+
+  #activateBtn:hover:not(:disabled) {
+    color: #fff;
+    box-shadow:
+      0 0 18px #0ff,
+      0 0 50px rgba(0,255,255,0.6),
+      0 0 80px rgba(0,255,255,0.2),
+      inset 0 0 18px rgba(0,255,255,0.3),
+      inset 0 0 40px rgba(0,255,255,0.1);
+  }
+
+  #activateBtn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  #activateBtn::before {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    border: 1px solid rgba(0,255,255,0.2);
+    pointer-events: none;
+  }
+
+  #status {
+    margin-top: 28px;
+    font-size: 11px;
+    letter-spacing: 3px;
+    color: rgba(0,255,255,0.6);
+    min-height: 18px;
+    text-shadow: 0 0 6px #0ff;
+    max-width: 420px;
+    text-align: center;
+    line-height: 1.7;
+  }
+
+  #status.err {
+    color: rgba(255, 80, 80, 0.9);
+    text-shadow: 0 0 6px #f00;
+    letter-spacing: 1px;
+  }
+
+  .scanline {
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 3px,
+      rgba(0,0,0,0.07) 3px,
+      rgba(0,0,0,0.07) 4px
+    );
+    pointer-events: none;
+    z-index: 5;
+  }
+</style>
+</head>
+<body>
+
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="fx"></canvas>
+<div class="scanline"></div>
+
+<div id="hud">
+  <div class="line1">QUANTUM HANDS</div>
+  <div class="sub">// move your hands</div>
+</div>
+
+<div id="start">
+  <h1>QUANTUM HANDS</h1>
+  <div class="tagline">// biometric entanglement interface</div>
+  <button id="activateBtn">Activate Camera</button>
+  <div id="status"></div>
+</div>
+
+<script>
+const video       = document.getElementById('cam');
+const fx          = document.getElementById('fx');
+const ctx         = fx.getContext('2d');
+const startEl     = document.getElementById('start');
+const activateBtn = document.getElementById('activateBtn');
+const statusEl    = document.getElementById('status');
+
+function resize() { fx.width = window.innerWidth; fx.height = window.innerHeight; }
+resize();
+window.addEventListener('resize', resize);
+
+const EDGES = [
+  [0,1],[1,2],[2,3],[3,4],
+  [0,5],[5,6],[6,7],[7,8],
+  [5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16],
+  [13,17],[17,18],[18,19],[19,20],
+  [0,17]
+];
+
+let landmarker  = null;
+let lastResults = null;
+let t           = 0;
+let glitchTimer = 0;
+let running     = false;
+const particles = [];
+const MAX_P     = 180;
+
+function spawnParticle(x, y, hue) {
+  if (particles.length >= MAX_P) particles.shift();
+  const speed = 0.5 + Math.random() * 2.5;
+  const angle = Math.random() * Math.PI * 2;
+  particles.push({
+    x, y,
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed,
+    life: 1,
+    decay: 0.015 + Math.random() * 0.03,
+    size: 1 + Math.random() * 3,
+    hue
+  });
+}
+
+function render() {
+  requestAnimationFrame(render);
+  if (!running) return;
+
+  t += 0.016;
+  glitchTimer -= 0.016;
+  const W = fx.width, H = fx.height;
+
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = 'rgba(0,0,0,0.18)';
+  ctx.fillRect(0, 0, W, H);
+  ctx.globalCompositeOperation = 'lighter';
+
+  if (video.readyState >= 2 && landmarker) {
+    try { lastResults = landmarker.detectForVideo(video, performance.now()); } catch(e) {}
+  }
+
+  const hands = lastResults?.landmarks ?? [];
+
+  hands.forEach((lms, hi) => {
+    const hue = hi === 0 ? 130 : 90;
+    const pts = lms.map(p => ({ x: (1 - p.x) * W, y: p.y * H }));
+
+    EDGES.forEach(([a, b]) => {
+      const pa = pts[a], pb = pts[b];
+      if (!pa || !pb) return;
+      const baseW = 1.5 + Math.sin(t * 3 + a * 0.7) * 0.5;
+
+      ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y);
+      ctx.lineWidth = baseW + 4;
+      ctx.strokeStyle = `hsla(${hue},100%,55%,0.12)`; ctx.stroke();
+
+      ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y);
+      ctx.lineWidth = baseW + 1.5;
+      ctx.strokeStyle = `hsla(${hue},100%,70%,0.25)`; ctx.stroke();
+
+      ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y);
+      ctx.lineWidth = baseW;
+      ctx.strokeStyle = `hsla(${hue},100%,88%,0.85)`; ctx.stroke();
+
+      if (Math.random() < 0.08) {
+        const f = Math.random();
+        spawnParticle(pa.x + (pb.x - pa.x) * f, pa.y + (pb.y - pa.y) * f, hue);
+      }
+    });
+
+    pts.forEach((p, idx) => {
+      const isTip  = [4,8,12,16,20].includes(idx);
+      const isWrist = idx === 0;
+      const pulse  = 0.5 + 0.5 * Math.sin(t * 4 + idx * 0.5);
+      const r = isTip ? 5 + pulse * 3 : isWrist ? 4 + pulse * 2 : 2.5 + pulse * 1.5;
+
+      const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 3.5);
+      grad.addColorStop(0, `hsla(${hue},100%,80%,0.5)`);
+      grad.addColorStop(1, `hsla(${hue},100%,50%,0)`);
+      ctx.beginPath(); ctx.arc(p.x, p.y, r * 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = grad; ctx.fill();
+
+      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = `hsla(${hue},100%,92%,0.9)`; ctx.fill();
+
+      if (isTip && Math.random() < 0.15) spawnParticle(p.x, p.y, hue);
+
+      if (isWrist) {
+        const s = 10 + pulse * 4;
+        ctx.strokeStyle = `hsla(${hue},80%,70%,0.4)`;
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(p.x - s, p.y); ctx.lineTo(p.x + s, p.y);
+        ctx.moveTo(p.x, p.y - s); ctx.lineTo(p.x, p.y + s);
+        ctx.stroke();
+      }
+    });
+
+    const p0 = pts[0], p9 = pts[9];
+    if (p0 && p9) {
+      const px = (p0.x + p9.x) / 2, py = (p0.y + p9.y) / 2;
+      const pr = Math.hypot(p9.x - p0.x, p9.y - p0.y) * 0.55;
+      const pg = ctx.createRadialGradient(px, py, 0, px, py, pr);
+      pg.addColorStop(0, `hsla(${hue},100%,60%,0.07)`);
+      pg.addColorStop(1, `hsla(${hue},100%,40%,0)`);
+      ctx.beginPath(); ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fillStyle = pg; ctx.fill();
+    }
+  });
+
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx; p.y += p.vy;
+    p.vx *= 0.97; p.vy *= 0.97;
+    p.life -= p.decay;
+    if (p.life <= 0) { particles.splice(i, 1); continue; }
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
+    ctx.fillStyle = `hsla(${p.hue},100%,75%,${p.life * 0.7})`; ctx.fill();
+  }
+
+  if (glitchTimer <= 0 && hands.length > 0) {
+    glitchTimer = 1.5 + Math.random() * 3;
+    for (let i = 0; i < 3; i++) {
+      const sy = Math.random() * H;
+      const sh = Math.min(2 + Math.random() * 16, H - sy);
+      const sx = (Math.random() - 0.5) * 14;
+      try {
+        const data = ctx.getImageData(0, sy, W, sh);
+        ctx.putImageData(data, sx, sy);
+      } catch(e) {}
+    }
+  }
+}
+render();
+
+// ── Activate ──────────────────────────────────────────────────────────────────
+activateBtn.addEventListener('click', async () => {
+  activateBtn.disabled = true;
+
+  function setStatus(msg, isErr) {
+    statusEl.textContent = msg;
+    statusEl.className = isErr ? 'err' : '';
+  }
+
+  try {
+    // 1. Camera
+    setStatus('REQUESTING CAMERA...');
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: 1280, height: 720, facingMode: 'user' },
+      audio: false
+    });
+    video.srcObject = stream;
+    await video.play();
+
+    // 2. Load MediaPipe via dynamic import
+    setStatus('LOADING MEDIAPIPE... (first load may take ~10s)');
+
+    const mpModule = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/vision_bundle.mjs');
+    const { HandLandmarker, FilesetResolver } = mpModule;
+
+    setStatus('LOADING WASM...');
+    const vision = await FilesetResolver.forVisionTasks(
+      'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm'
+    );
+
+    setStatus('LOADING HAND MODEL...');
+    landmarker = await HandLandmarker.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+        delegate: 'CPU'
+      },
+      runningMode: 'VIDEO',
+      numHands: 2
+    });
+
+    startEl.remove();
+    running = true;
+
+  } catch (err) {
+    console.error('Quantum Hands error:', err);
+    activateBtn.disabled = false;
+
+    let msg = err.message || String(err);
+    if (/fetch|network|Failed to fetch|Load failed/i.test(msg))
+      msg = 'NETWORK ERROR — could not load MediaPipe.\nCheck your internet connection and try again.\nAdblockers or firewalls may also block CDN resources.';
+    else if (/Permission|NotAllowed|denied/i.test(msg))
+      msg = 'CAMERA PERMISSION DENIED — allow camera access in browser settings, then retry.';
+    else if (/NotFound|Devices|no device/i.test(msg))
+      msg = 'NO CAMERA FOUND — please connect a webcam and retry.';
+
+    setStatus('ERROR: ' + msg, true);
+  }
+});
+</script>
+</body>
+</html>
